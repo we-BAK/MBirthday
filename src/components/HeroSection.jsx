@@ -1,3 +1,4 @@
+// src/components/HeroSection.jsx
 import React from 'react';
 import { motion } from 'framer-motion';
 import ConfettiButton from './ConfettiButton';
