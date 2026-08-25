@@ -4,9 +4,10 @@ import confetti from 'canvas-confetti';
 import HeroSection from './components/HeroSection';
 import MemoryGallery from './components/MemoryGallery';
 import MessageCard from './components/MessageCard';
+import DancingSingingSurprise from './components/DancingSingingSurprise';
 
 export default function App() {
-  const bestieName = "Maki"; // Updated name
+  const bestieName = "Maki";
   const personalMessage = "Happy Birthday, Maki! To my favorite chaos coordinator: thank you for another year of laughs, deep talks, and endless support. The world is better because you're in it. Here's to making legendary memories together!";
 
   useEffect(() => {
@@ -24,7 +25,7 @@ export default function App() {
         spread: 55,
         origin: { x: 0 },
         colors: colors,
-        shapes: ['circle'], // Use circles for petal-like look
+        shapes: ['circle'],
         gravity: 0.8,
         scalar: 1.2,
         drift: 1,
@@ -58,6 +59,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-300">
       <HeroSection bestieName={bestieName} />
+      
+      {/* Animated Dancing Character and Singing Voice */}
+      <DancingSingingSurprise name={bestieName} />
+      
       <MemoryGallery />
       <MessageCard message={personalMessage} />
       
