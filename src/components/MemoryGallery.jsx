@@ -1,59 +1,147 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Upload, Trash2, Image as ImageIcon } from 'lucide-react';
-
-const defaultMemories = [
-  {
-    id: '1',
-    url: 'https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1200&q=80',
-    title: 'Unforgettable Trips',
-    desc: 'That iconic road trip we will talk about forever!'
-  },
-  {
-    id: '2',
-    url: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=1200&q=80',
-    title: 'Late Night Chats',
-    desc: 'Hours of non-stop laughing and deep talks.'
-  },
-  {
-    id: '3',
-    url: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=1200&q=80',
-    title: 'Partner in Crime',
-    desc: 'Always ready for every spontaneous plan.'
-  }
-];
+import { ChevronLeft, ChevronRight, Upload, Trash2, Loader2, Plus, X, Image as ImageIcon, Stethoscope, Sparkles } from 'lucide-react';
+import { supabase } from '../lib/supabaseClient';
 
 export default function MemoryGallery() {
-  const [memories, setMemories] = useState(() => {
-    const saved = localStorage.getItem('birthday_memories');
-    return saved ? JSON.parse(saved) : defaultMemories;
-  });
+  const defaultMemories = [
+    {
+      id: 'default-1',
+      title: 'Medical School Journey 🩺📚',
+      description: 'Studying hard, reaching milestones, and shining bright as the future doctor of our hearts!',
+      image_url: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=1200&q=80',
+    },
+    {
+      id: 'default-2',
+      title: 'Sisterhood & Laughter 💖✨',
+      description: 'Every moment shared together is a core memory filled with joy, peace, and endless smiles.',
+      image_url: 'https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1200&q=80',
+    },
+    {
+      id: 'default-3',
+      title: 'Celebrations & Dreams 🎂🥂',
+      description: 'Here is to a year of massive breakthroughs, good health, and fulfilling every goal in your heart!',
+      image_url: 'https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=1200&q=80',
+    },
+  ];
+
+  const [memories, setMemories] = useState(defaultMemories);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [direction, setDirection] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+  
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+
   const fileInputRef = useRef(null);
 
+  // 1. Fetch memories from Supabase
   useEffect(() => {
-    localStorage.setItem('birthday_memories', JSON.stringify(memories));
-  }, [memories]);
+    fetchMemories();
+  }, []);
 
-  const slideVariants = {
-    enter: (direction) => ({
-      x: direction > 0 ? 300 : -300,
-      opacity: 0,
-      scale: 0.95
-    }),
-    center: {
-      zIndex: 1,
-      x: 0,
-      opacity: 1,
-      scale: 1
-    },
-    exit: (direction) => ({
-      zIndex: 0,
-      x: direction < 0 ? 300 : -300,
-      opacity: 0,
-      scale: 0.95
-    })
+  const fetchMemories = async () => {
+    setIsLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('memories')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (error) {
+        console.error('Error fetching memories:', error.message);
+      } else if (data && data.length > 0) {
+        setMemories(data);
+      }
+    } catch (e) {
+      console.warn('Supabase fetch fallback to defaults', e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Handle File Selection Preview
+  const handleFileSelect = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  // 2. Upload Photo + Title + Description to Supabase
+  const handleUploadSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedFile || !title.trim()) return;
+
+    setIsUploading(true);
+
+    try {
+      const fileExt = selectedFile.name.split('.').pop();
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${fileExt}`;
+      const filePath = `maki-photos/${fileName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('birthday-photos')
+        .upload(filePath, selectedFile);
+
+      if (uploadError) throw uploadError;
+
+      const { data: urlData } = supabase.storage
+        .from('birthday-photos')
+        .getPublicUrl(filePath);
+
+      const publicUrl = urlData.publicUrl;
+
+      const { data: newRecord, error: dbError } = await supabase
+        .from('memories')
+        .insert([
+          {
+            title: title.trim(),
+            description: description.trim() || 'A special doctor moment captured together!',
+            image_url: publicUrl,
+          },
+        ])
+        .select();
+
+      if (dbError) throw dbError;
+
+      if (newRecord) {
+        setMemories((prev) => [...prev, newRecord[0]]);
+        setCurrentIndex(memories.length);
+        
+        setTitle('');
+        setDescription('');
+        setSelectedFile(null);
+        setPreviewUrl('');
+        setIsModalOpen(false);
+      }
+    } catch (err) {
+      console.error('Upload failed:', err.message);
+      alert('Failed to upload memory. Please try again!');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  // 3. Delete Memory
+  const handleDelete = async (id) => {
+    if (memories.length <= 1) return;
+
+    if (!id.toString().startsWith('default')) {
+      await supabase.from('memories').delete().eq('id', id);
+    }
+
+    const updated = memories.filter((m) => m.id !== id);
+    setMemories(updated);
+    if (currentIndex >= updated.length) {
+      setCurrentIndex(updated.length - 1);
+    }
   };
 
   const handleNext = () => {
@@ -66,121 +154,100 @@ export default function MemoryGallery() {
     setCurrentIndex((prev) => (prev - 1 + memories.length) % memories.length);
   };
 
-  const handleImageUpload = (e) => {
-    const files = Array.from(e.target.files);
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const newMemory = {
-          id: Date.now().toString() + Math.random().toString(36).substring(2, 5),
-          url: reader.result,
-          title: 'Special Memory',
-          desc: 'Captured best moments together ✨'
-        };
-        setMemories((prev) => [...prev, newMemory]);
-      };
-      reader.readAsDataURL(file);
-    });
-  };
-
-  const handleDelete = (id) => {
-    if (memories.length <= 1) return;
-    const updated = memories.filter((m) => m.id !== id);
-    setMemories(updated);
-    if (currentIndex >= updated.length) {
-      setCurrentIndex(updated.length - 1);
-    }
-  };
-
-  const current = memories[currentIndex] || memories[0];
+  const current = memories[currentIndex];
 
   return (
-    <section className="py-16 px-4 max-w-5xl mx-auto">
+    <section className="py-16 px-4 w-full mx-auto" id="memories">
+      <div className="w-full max-w-7xl mx-auto">
+      {/* Header Bar */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-8">
         <div>
-          <h2 className="text-3xl font-bold text-slate-900 dark:text-white">
-            Memory Lane 📸
+          <div className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-teal-700 dark:border-teal-900/50 dark:bg-teal-950/60 dark:text-teal-300 mb-2">
+            <Stethoscope className="h-3.5 w-3.5" />
+            Photo Archive
+          </div>
+          <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white">
+            Our Precious Memories & Future Dreams 📸🩺
           </h2>
           <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">
-            Browse through your best moments or upload new photos to surprise your bestie!
+            Explore our favorite moments together or upload a new photo memory for Dr. Maki!
           </p>
         </div>
 
-        {/* Upload Button */}
-        <div>
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleImageUpload}
-            accept="image/*"
-            multiple
-            className="hidden"
-          />
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 rounded-xl bg-pink-500 hover:bg-pink-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md transition-transform active:scale-95"
-          >
-            <Upload className="h-4 w-4" />
-            Upload Photos
-          </button>
-        </div>
+        {/* Add Memory Button */}
+        <button
+          onClick={() => setIsModalOpen(true)}
+          className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-teal-500 via-pink-500 to-purple-600 hover:opacity-95 px-5 py-3 text-sm font-bold text-white shadow-lg transition-transform active:scale-95"
+        >
+          <Plus className="h-4 w-4" />
+          Add New Photo
+        </button>
       </div>
 
-      {/* Main Slider Display */}
-      {memories.length > 0 && (
-        <div className="relative overflow-hidden rounded-3xl bg-slate-900 shadow-2xl aspect-[16/10] max-h-[500px]">
+      {/* Main Memory Display */}
+      {isLoading ? (
+        <div className="flex h-64 items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-teal-500" />
+        </div>
+      ) : current ? (
+        <div className="relative w-full overflow-hidden rounded-3xl bg-slate-950 shadow-2xl min-h-[420px] sm:min-h-[560px] max-h-[700px] aspect-[16/9] border border-slate-800">
           <AnimatePresence initial={false} custom={direction}>
             <motion.img
               key={current.id}
-              src={current.url}
+              src={current.image_url}
               alt={current.title}
               custom={direction}
-              variants={slideVariants}
-              initial="enter"
-              animate="center"
-              exit="exit"
+              initial={{ opacity: 0, x: direction > 0 ? 300 : -300 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: direction < 0 ? 300 : -300 }}
               transition={{ x: { type: 'spring', stiffness: 300, damping: 30 }, opacity: { duration: 0.2 } }}
               className="absolute inset-0 h-full w-full object-cover"
             />
           </AnimatePresence>
 
-          {/* Dark Overlay with Caption */}
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-6 text-white z-10 flex items-end justify-between">
-            <div>
-              <h3 className="text-2xl font-bold">{current.title}</h3>
-              <p className="text-sm text-slate-300 mt-1 max-w-md">{current.desc}</p>
+          {/* Text Overlay */}
+          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/95 via-slate-950/70 to-transparent p-6 sm:p-8 text-white z-10 flex items-end justify-between">
+            <div className="pr-4">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-teal-400 bg-teal-950/80 px-2.5 py-1 rounded-full border border-teal-500/30">
+                <Sparkles className="h-3 w-3" />
+                Memory #{currentIndex + 1} of {memories.length}
+              </span>
+              <h3 className="text-2xl sm:text-3xl font-extrabold mt-2">{current.title}</h3>
+              <p className="text-sm sm:text-base text-slate-200 mt-2 max-w-3xl leading-relaxed font-medium">
+                "{current.description}"
+              </p>
             </div>
 
-            {/* Delete current image button */}
+            {/* Delete button */}
             {memories.length > 1 && (
               <button
                 onClick={() => handleDelete(current.id)}
-                className="p-2.5 rounded-full bg-red-500/20 hover:bg-red-500/40 text-red-200 backdrop-blur transition-colors"
-                title="Delete this photo"
+                className="p-3 rounded-2xl bg-red-500/20 hover:bg-red-500/40 text-red-200 backdrop-blur transition-colors flex-shrink-0 border border-red-500/30"
+                title="Delete photo"
               >
                 <Trash2 className="h-5 w-5" />
               </button>
             )}
           </div>
 
-          {/* Navigation Arrows */}
+          {/* Nav Arrows */}
           <button
             onClick={handlePrev}
-            className="absolute left-4 top-1/2 -translate-y-1/2 z-20 p-3 rounded-full bg-slate-900/50 hover:bg-slate-900/80 text-white backdrop-blur transition-transform active:scale-90"
+            className="absolute left-4 top-1/2 -translate-y-1/2 z-20 p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-950 text-white backdrop-blur active:scale-90 border border-slate-700/50"
           >
-            <ChevronLeft className="h-6 w-6" />
+            <ChevronLeft className="h-7 w-7" />
           </button>
           <button
             onClick={handleNext}
-            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 p-3 rounded-full bg-slate-900/50 hover:bg-slate-900/80 text-white backdrop-blur transition-transform active:scale-90"
+            className="absolute right-4 top-1/2 -translate-y-1/2 z-20 p-3.5 rounded-2xl bg-slate-950/60 hover:bg-slate-950 text-white backdrop-blur active:scale-90 border border-slate-700/50"
           >
-            <ChevronRight className="h-6 w-6" />
+            <ChevronRight className="h-7 w-7" />
           </button>
         </div>
-      )}
+      ) : null}
 
-      {/* Thumbnail Navigation Strip */}
-      <div className="flex items-center gap-3 mt-6 overflow-x-auto pb-2 scrollbar-none">
+      {/* Thumbnails */}
+      <div className="flex items-center gap-3 mt-6 overflow-x-auto pb-2 scrollbar-none w-full">
         {memories.map((mem, index) => (
           <button
             key={mem.id}
@@ -188,15 +255,123 @@ export default function MemoryGallery() {
               setDirection(index > currentIndex ? 1 : -1);
               setCurrentIndex(index);
             }}
-            className={`relative flex-shrink-0 h-16 w-24 rounded-xl overflow-hidden border-2 transition-all ${
+            className={`relative flex-shrink-0 sm:flex-1 h-20 sm:h-24 min-w-[120px] rounded-2xl overflow-hidden border-2 transition-all ${
               index === currentIndex
-                ? 'border-pink-500 scale-105 shadow-md'
+                ? 'border-teal-500 scale-105 shadow-xl ring-2 ring-teal-400/40'
                 : 'border-transparent opacity-60 hover:opacity-100'
             }`}
           >
-            <img src={mem.url} alt={mem.title} className="h-full w-full object-cover" />
+            <img src={mem.image_url} alt={mem.title} className="h-full w-full object-cover" />
           </button>
         ))}
+      </div>
+
+      {/* UPLOAD MODAL POPUP */}
+      <AnimatePresence>
+        {isModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-teal-100 dark:border-slate-800 relative"
+            >
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-full"
+              >
+                <X className="h-5 w-5" />
+              </button>
+
+              <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white mb-1">
+                Add a Memory for Dr. Maki 📸
+              </h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+                Upload a photo and write a caption for her special birthday album!
+              </p>
+
+              <form onSubmit={handleUploadSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Select Photo
+                  </label>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileSelect}
+                    accept="image/*"
+                    className="hidden"
+                  />
+
+                  {previewUrl ? (
+                    <div className="relative h-44 w-full rounded-2xl overflow-hidden border border-slate-200">
+                      <img src={previewUrl} alt="Preview" className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="absolute bottom-2 right-2 bg-slate-900/80 text-white text-xs px-3 py-1.5 rounded-xl backdrop-blur font-semibold"
+                      >
+                        Change Photo
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      className="h-36 border-2 border-dashed border-teal-200 dark:border-slate-700 rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:bg-teal-50/50 dark:hover:bg-slate-800/50 transition-colors"
+                    >
+                      <ImageIcon className="h-8 w-8 text-teal-400 mb-2" />
+                      <span className="text-sm font-semibold text-teal-600 dark:text-teal-400">
+                        Click to choose photo
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Memory Title
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g., Graduation Day / Lake Trip 🌅"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm outline-none focus:border-teal-500 dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Caption / Story
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="Write a sweet or funny story here..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-4 py-2.5 text-sm outline-none focus:border-teal-500 dark:text-white resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isUploading || !selectedFile || !title.trim()}
+                  className="w-full py-3.5 rounded-2xl bg-teal-500 hover:bg-teal-600 text-white font-bold text-sm shadow-md transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isUploading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" /> Saving Memory...
+                    </>
+                  ) : (
+                    'Save & Publish Memory ✨'
+                  )}
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
       </div>
     </section>
   );
